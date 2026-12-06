@@ -5,11 +5,11 @@ export function CountUp({ to }: { to: number }) {
   const ref = useRef<HTMLSpanElement>(null)
   const inView = useInView(ref, { once: true, margin: '-10% 0px' })
   const reduce = useReducedMotion()
-  const [n, setN] = useState(reduce ? to : 0)
+  const [n, setN] = useState(reduce || to < 10 ? to : 0)
 
   useEffect(() => {
     if (!inView) return
-    if (reduce) {
+    if (reduce || to < 10) {
       setN(to)
       return
     }

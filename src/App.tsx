@@ -1,17 +1,17 @@
-import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from 'framer-motion'
-import type { ReactNode } from 'react'
+import { AnimatePresence, MotionConfig, motion, useScroll, useSpring, useTransform } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CountUp } from './components/CountUp'
 import { Glow } from './components/Glow'
 import { Palette, type Action } from './components/Palette'
 import { SplitText } from './components/SplitText'
+import { AnimatedTitle, EASE, Kicker, LevelGate, Reveal, Veil } from './components/Transitions'
 import { Tilt } from './components/Tilt'
-import { Arrow, Check, Download, Link as LinkIcon, Lock, Mail, Moon, Sun } from './components/Icons'
+import { Arrow, Check, Download, Link as LinkIcon, Mail, Moon, Phone, Sun } from './components/Icons'
 import { content, type Lang } from './content'
 import { site } from './site'
 
 type Theme = 'dark' | 'light'
-const SECTIONS = ['parcours', 'competences', 'formation', 'projets', 'contact'] as const
+const SECTIONS = ['parcours', 'competences', 'formation', 'contact'] as const
 const RIBBON = ['Java', 'Spring Boot', 'Angular', 'React', 'Next.js', 'Node.js', 'NestJS', 'TypeScript', 'Python', 'PostgreSQL', 'MongoDB', 'Docker', 'GitHub Actions', 'Jest', 'Playwright']
 
 function read(key: string): string | null {
@@ -29,28 +29,22 @@ function write(key: string, value: string) {
   }
 }
 
-function Reveal({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
+function Heading({ id, kicker, title, intro }: { id: string; kicker: string; title: string; intro?: string }) {
   return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-8% 0px' }}
-      transition={{ duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] }}
-    >
-      {children}
-    </motion.div>
+    <div className="heading">
+      <Kicker>{kicker}</Kicker>
+      <AnimatedTitle id={id} text={title} />
+      {intro && (
+        <Reveal delay={0.25}>
+          <p className="intro">{intro}</p>
+        </Reveal>
+      )}
+    </div>
   )
 }
 
-function Heading({ id, kicker, title, intro }: { id: string; kicker: string; title: string; intro?: string }) {
-  return (
-    <Reveal className="heading">
-      <p className="kicker">{kicker}</p>
-      <h2 id={id}>{title}</h2>
-      {intro && <p className="intro">{intro}</p>}
-    </Reveal>
-  )
+function reduceMotion() {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export default function App() {
@@ -65,6 +59,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [reached, setReached] = useState<string[]>([])
   const [toast, setToast] = useState<string | null>(null)
+  const heroRef = useRef<HTMLElement>(null)
   const questsRef = useRef<HTMLOListElement>(null)
   const t = content[lang]
 
@@ -72,6 +67,11 @@ export default function App() {
   const xp = useSpring(scrollYProgress, { stiffness: 120, damping: 28, mass: 0.3 })
   const { scrollYProgress: questProgress } = useScroll({ target: questsRef, offset: ['start 75%', 'end 60%'] })
   const questLine = useSpring(questProgress, { stiffness: 110, damping: 24, mass: 0.3 })
+  const { scrollYProgress: heroProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
+  const heroTextY = useTransform(heroProgress, [0, 1], [0, -70])
+  const heroTextOpacity = useTransform(heroProgress, [0, 0.8], [1, 0.25])
+  const heroCardY = useTransform(heroProgress, [0, 1], [0, 50])
+  const heroCardScale = useTransform(heroProgress, [0, 1], [1, 0.94])
 
   useEffect(() => {
     document.documentElement.lang = t.htmlLang
@@ -102,7 +102,7 @@ export default function App() {
   useEffect(() => {
     if (!latest) return
     setToast(latest)
-    const id = window.setTimeout(() => setToast(null), 3800)
+    const id = window.setTimeout(() => setToast(null), 2000)
     return () => window.clearTimeout(id)
   }, [latest])
 
@@ -117,15 +117,46 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const go = useCallback((id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), [])
+  const [veil, setVeil] = useState<{ tag: string; label: string } | null>(null)
+  const busy = useRef(false)
+  const jump = useCallback(
+    (id: string, label?: string, n?: number, hashId = id) => {
+      const el = document.getElementById(id)
+      if (!el || busy.current) return
+      const go = () => {
+        el.scrollIntoView({ behavior: 'auto', block: 'start' })
+        history.replaceState(null, '', `#${hashId}`)
+      }
+      if (reduceMotion()) {
+        go()
+        return
+      }
+      busy.current = true
+      setVeil({ tag: n ? `${t.ui.level} ${String(n).padStart(2, '0')}` : '', label: label ?? '' })
+      window.setTimeout(go, 240)
+      window.setTimeout(() => setVeil(null), 420)
+      window.setTimeout(() => {
+        busy.current = false
+      }, 900)
+    },
+    [t.ui.level],
+  )
+  const goSection = useCallback((sec: (typeof SECTIONS)[number]) => jump(`gate-${sec}`, t.nav[sec], SECTIONS.indexOf(sec) + 1, `sec-${sec}`), [jump, t.nav])
+  const goTop = useCallback(() => jump('accueil', t.hero.name), [jump, t.hero.name])
+  const onJump = (sec: (typeof SECTIONS)[number]) => (e: React.MouseEvent) => {
+    e.preventDefault()
+    setMenuOpen(false)
+    goSection(sec)
+  }
+
   const actions: Action[] = useMemo(
     () => [
-      { id: 'home', label: `${t.ui.goTo} ${t.hero.name}`, run: () => go('accueil') },
-      ...SECTIONS.map((sec) => ({ id: sec, label: `${t.ui.goTo} ${t.nav[sec]}`, run: () => go(`sec-${sec}`) })),
+      { id: 'home', label: `${t.ui.goTo} ${t.hero.name}`, run: goTop },
+      ...SECTIONS.map((sec) => ({ id: sec, label: `${t.ui.goTo} ${t.nav[sec]}`, run: () => goSection(sec) })),
       { id: 'theme', label: t.ui.toTheme, hint: theme === 'dark' ? 'clair' : 'sombre', run: () => setTheme((v) => (v === 'dark' ? 'light' : 'dark')) },
       { id: 'lang', label: t.ui.toLang, hint: lang === 'fr' ? 'EN' : 'FR', run: () => setLang((v) => (v === 'fr' ? 'en' : 'fr')) },
     ],
-    [t, theme, lang, go],
+    [t, theme, lang, goTop, goSection],
   )
 
   const socials = [
@@ -141,7 +172,7 @@ export default function App() {
 
       <header className="hud">
         <div className="hud-inner">
-          <a className="brand" href="#accueil">
+          <a className="brand" href="#accueil" onClick={(e) => { e.preventDefault(); goTop() }}>
             <span className="brand-mark" aria-hidden="true">K</span>
             <span className="brand-name">Yendoumam K.</span>
             <span className="level" title={t.ui.level}>
@@ -151,8 +182,9 @@ export default function App() {
 
           <nav id="nav" className={`nav ${menuOpen ? 'open' : ''}`} aria-label="Navigation principale">
             {SECTIONS.map((s) => (
-              <a key={s} href={`#sec-${s}`} aria-current={active === s ? 'true' : undefined} onClick={() => setMenuOpen(false)}>
-                {t.nav[s]}
+              <a key={s} href={`#sec-${s}`} aria-current={active === s ? 'true' : undefined} onClick={onJump(s)}>
+                {active === s && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+                <span className="nav-text">{t.nav[s]}</span>
               </a>
             ))}
           </nav>
@@ -182,9 +214,9 @@ export default function App() {
 
       <main id="main">
         {/* ECRAN TITRE */}
-        <section id="accueil" className="hero" aria-labelledby="hero-title">
+        <section id="accueil" className="hero" aria-labelledby="hero-title" ref={heroRef}>
           <div className="hero-grid">
-            <div className="hero-text">
+            <motion.div className="hero-text" style={{ y: heroTextY, opacity: heroTextOpacity }}>
               <motion.p className="kicker" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
                 {t.hero.kicker}
               </motion.p>
@@ -203,21 +235,27 @@ export default function App() {
                 <span>{t.hero.statusSub}</span>
               </motion.p>
               <motion.div className="cta" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
-                <a className="btn primary" href="#sec-contact">
+                <a className="btn primary" href="#sec-contact" onClick={onJump('contact')}>
                   <Mail /> {t.hero.contact}
                 </a>
-                <a className="btn ghost" href="#sec-parcours">
+                <a className="btn ghost" href="#sec-parcours" onClick={onJump('parcours')}>
                   {t.hero.start} <Arrow />
                 </a>
+                {site.phone && (
+                  <a className="btn ghost" href={site.phoneHref}>
+                    <Phone /> {site.phone}
+                  </a>
+                )}
                 {site.cv && (
-                  <a className="btn ghost" href={site.cv} download>
+                  <a className="btn ghost" href={site.cv} target="_blank" rel="noopener">
                     <Download /> {t.hero.cv}
                   </a>
                 )}
               </motion.div>
-            </div>
+            </motion.div>
 
-            <motion.div className="hero-card-wrap" initial={{ opacity: 0, scale: 0.94, rotate: -2 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}>
+            <motion.div className="hero-card-wrap" style={{ y: heroCardY, scale: heroCardScale }}>
+            <motion.div initial={{ opacity: 0, scale: 0.94, rotate: -2 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ duration: 0.8, delay: 0.2, ease: EASE }}>
               <Tilt>
               <Glow className="card player">
                 <div className="photo">
@@ -228,11 +266,19 @@ export default function App() {
                 </div>
                 <dl className="sheet">
                   <div><dt>{t.hero.cardClass}</dt><dd>{t.hero.cardClassValue}</dd></div>
-                  <div><dt>{t.hero.cardGear}</dt><dd>{t.hero.cardGearValue}</dd></div>
+                  <div>
+                    <dt>{t.hero.cardGear}</dt>
+                    <dd className="gear">
+                      {t.hero.cardGearValue.split(' · ').map((g) => (
+                        <span key={g}>{g}</span>
+                      ))}
+                    </dd>
+                  </div>
                   <div><dt>{t.hero.cardBase}</dt><dd>{t.hero.cardBaseValue}</dd></div>
                 </dl>
               </Glow>
               </Tilt>
+            </motion.div>
             </motion.div>
           </div>
 
@@ -240,6 +286,7 @@ export default function App() {
             {t.stats.map((s) => (
               <li key={s.label}>
                 <strong>
+                  {s.prefix}
                   <CountUp to={s.value} />
                   {s.suffix}
                 </strong>
@@ -260,6 +307,7 @@ export default function App() {
         </section>
 
         {/* QUETES */}
+        <LevelGate id="gate-parcours" n={1} level={t.ui.level} label={t.nav.parcours} />
         <section id="sec-parcours" className="section" aria-labelledby="h-parcours">
           <Heading id="h-parcours" kicker="01" title={t.parcours.title} intro={t.parcours.intro} />
           <ol className="quests" ref={questsRef}>
@@ -269,7 +317,7 @@ export default function App() {
             {t.parcours.items.map((q, i) => (
               <li key={q.org}>
                 <span className="node" aria-hidden="true" />
-                <Reveal delay={0.05}>
+                <Reveal delay={0.05} from="left">
                   <Glow as="article" className="card quest">
                     <header>
                       <p className="quest-meta">
@@ -287,13 +335,17 @@ export default function App() {
                     </header>
                     <p className="loot">{t.parcours.loot}</p>
                     <ul className="points">
-                      {q.points.map((p) => (
-                        <li key={p}>{p}</li>
+                      {q.points.map((p, pi) => (
+                        <motion.li key={p} initial={{ opacity: 0, x: -14 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, margin: '0px 0px 12% 0px' }} transition={{ duration: 0.4, delay: 0.05 + pi * 0.05, ease: EASE }}>
+                          {p}
+                        </motion.li>
                       ))}
                     </ul>
                     <ul className="tags" aria-label="Technologies">
-                      {q.tags.map((tag) => (
-                        <li key={tag}>{tag}</li>
+                      {q.tags.map((tag, ti) => (
+                        <motion.li key={tag} initial={{ opacity: 0, scale: 0.8 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true, margin: '0px 0px 12% 0px' }} transition={{ type: 'spring', stiffness: 320, damping: 22, delay: 0.15 + ti * 0.02 }}>
+                          {tag}
+                        </motion.li>
                       ))}
                     </ul>
                     <span className="quest-num" aria-hidden="true" data-n={String(t.parcours.items.length - i).padStart(2, '0')} />
@@ -305,16 +357,19 @@ export default function App() {
         </section>
 
         {/* INVENTAIRE */}
+        <LevelGate id="gate-competences" n={2} level={t.ui.level} label={t.nav.competences} />
         <section id="sec-competences" className="section" aria-labelledby="h-skills">
           <Heading id="h-skills" kicker="02" title={t.skills.title} intro={t.skills.intro} />
           <div className="inventory">
             {[...t.skills.groups, t.skills.soft].map((g, i) => (
-              <Reveal key={g.name} delay={(i % 3) * 0.08}>
+              <Reveal key={g.name} delay={(i % 3) * 0.08} from="scale">
                 <Glow as="section" className={`card slot ${i === t.skills.groups.length ? 'wide' : ''}`}>
                   <h3>{g.name}</h3>
                   <ul className="tags">
-                    {g.items.map((it) => (
-                      <li key={it}>{it}</li>
+                    {g.items.map((it, ii) => (
+                      <motion.li key={it} initial={{ opacity: 0, scale: 0.8 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true, margin: '0px 0px 12% 0px' }} transition={{ type: 'spring', stiffness: 320, damping: 22, delay: 0.05 + Math.min(ii, 8) * 0.02 }}>
+                        {it}
+                      </motion.li>
                     ))}
                   </ul>
                 </Glow>
@@ -324,12 +379,13 @@ export default function App() {
         </section>
 
         {/* DIPLOMES */}
+        <LevelGate id="gate-formation" n={3} level={t.ui.level} label={t.nav.formation} />
         <section id="sec-formation" className="section" aria-labelledby="h-formation">
           <Heading id="h-formation" kicker="03" title={t.formation.title} />
           <ul className="degrees">
-            {t.formation.items.map((d) => (
+            {t.formation.items.map((d, i) => (
               <li key={d.degree}>
-                <Reveal>
+                <Reveal from={i % 2 ? 'right' : 'left'}>
                   <Glow as="article" className="card degree">
                     <span className="trophy" aria-hidden="true">{d.level}</span>
                     <div>
@@ -356,33 +412,25 @@ export default function App() {
           </Reveal>
         </section>
 
-        {/* NIVEAU VERROUILLE */}
-        <section id="sec-projets" className="section" aria-labelledby="h-projets">
-          <Heading id="h-projets" kicker="04" title={t.projets.title} />
-          <Reveal>
-            <div className="card locked">
-              <span className="lock"><Lock /></span>
-              <div>
-                <p className="locked-tag">{t.projets.locked}</p>
-                <p>{t.projets.text}</p>
-              </div>
-            </div>
-          </Reveal>
-        </section>
-
         {/* CONTACT */}
+        <LevelGate id="gate-contact" n={4} level={t.ui.level} label={t.nav.contact} />
         <section id="sec-contact" className="section contact" aria-labelledby="h-contact">
-          <Reveal>
+          <Reveal from="scale">
             <Glow className="card join">
-              <p className="kicker">05</p>
-              <h2 id="h-contact">{t.contact.title}</h2>
+              <Kicker>04</Kicker>
+              <AnimatedTitle id="h-contact" text={t.contact.title} />
               <p className="intro">{t.contact.text}</p>
               <div className="cta">
                 <a className="btn primary big" href={`mailto:${site.email}`}>
                   <Mail /> {t.contact.email}
                 </a>
+                {site.phone && (
+                  <a className="btn ghost" href={site.phoneHref}>
+                    <Phone /> {site.phone}
+                  </a>
+                )}
                 {site.cv && (
-                  <a className="btn ghost" href={site.cv} download>
+                  <a className="btn ghost" href={site.cv} target="_blank" rel="noopener">
                     <Download /> {t.contact.cv}
                   </a>
                 )}
@@ -392,11 +440,16 @@ export default function App() {
                   </a>
                 ))}
               </div>
-              <p className="mail">{site.email}</p>
+              <p className="mail">
+                {site.email}
+                {site.phone && <> · {site.phone}</>}
+              </p>
             </Glow>
           </Reveal>
         </section>
       </main>
+
+      <Veil show={veil !== null} tag={veil?.tag ?? ''} label={veil?.label ?? ''} />
 
       <div className="toast-zone" role="status" aria-live="polite">
         <AnimatePresence>
